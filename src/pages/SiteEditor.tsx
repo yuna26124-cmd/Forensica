@@ -1,0 +1,31 @@
+import { Badge, ConfirmButton, DataTable, Empty, FormButton, Page, Panel } from '../components/ui';
+import { href } from '../lib/router';
+import { useStore } from '../lib/store';
+import { fmtShort, ymd } from '../lib/util';
+
+export default function SiteEditor() {
+  const s = useStore();
+  const { data, can, me } = s;
+  const site = data.sites[0];
+  const edit = can('site.edit'), approve = can('approve');
+  if (!site) return <Page title="Public website"><Panel><Empty>There’s no public page yet.</Empty>{edit && <button className="primary" onClick={() => s.insert('sites', { published: false, headline: 'Find your voice.', about: 'Tell visitors about your team.', recruiting: 'Say when and where you meet.', contact: '', contact_approved: false, form_open: false, faqs: [] }, 'Page created')}>Create it</button>}</Panel></Page>;
+  const toggle = (key: 'published' | 'contact_approved' | 'form_open', on: string, off: string) => <button className={site[key] ? '' : 'primary'} onClick={() => s.update('sites', site, { [key]: !site[key] }, 'Saved')}>{site[key] ? off : on}</button>;
+  return (
+    <Page title="Public website" intro="Anyone can see this page once it’s published. Only approved content appears on it." actions={<a className="button primary" href={href('public', s.team.slug)}>See public page</a>}>
+      <Panel title="Publishing"><ul className="steps">
+        <li><Badge tone={site.published ? 'good' : 'warn'}>{site.published ? 'Published' : 'Hidden'}</Badge><strong>The page</strong>{approve ? toggle('published', 'Publish', 'Hide') : <span>The advisor publishes the page.</span>}</li>
+        <li><Badge tone={site.contact_approved ? 'good' : 'warn'}>{site.contact_approved ? 'Approved' : 'Not approved'}</Badge><strong>Contact details</strong>{approve ? toggle('contact_approved', 'Approve', 'Take down') : <span>Changing them sends them back for approval.</span>}</li>
+        <li><Badge tone={site.form_open ? 'good' : 'plain'}>{site.form_open ? 'Open' : 'Closed'}</Badge><strong>Interest form</strong>{approve ? toggle('form_open', 'Open form', 'Close form') : <span>The advisor opens and closes the form.</span>}</li></ul></Panel>
+      <div className="grid two">
+        <Panel title="Page text" action={edit && <FormButton label="Edit text" wide fields={[{ name: 'headline', label: 'Headline', required: true, maxLength: 80 }, { name: 'about', label: 'About the team', type: 'textarea', required: true }, { name: 'recruiting', label: 'How to join', type: 'textarea', required: true }, { name: 'contact', label: 'Contact details', type: 'textarea', rows: 2, help: 'Use a school contact, never a student’s.' }]} initial={site} onSave={v => s.update('sites', site, { headline: v.headline, about: v.about, recruiting: v.recruiting, contact: v.contact }, 'Text saved')} />}>
+          <h3>{site.headline}</h3><p>{site.about}</p><p>{site.recruiting}</p><p>{site.contact || <em>No contact details yet.</em>}</p></Panel>
+        <Panel title="Achievements" action={edit && <FormButton label="Add achievement" fields={[{ name: 'title', label: 'Achievement', required: true, help: 'Leave out student names unless the school has photo and name permission on file.' }, { name: 'detail', label: 'Where' }, { name: 'achieved_on', label: 'Date', type: 'date', required: true }]} initial={{ achieved_on: ymd() }} onSave={v => s.insert('achievements', { title: v.title, detail: v.detail, achieved_on: v.achieved_on, approved: false }, 'Added. The advisor can approve it.')} />}>
+          <ul className="list">{data.achievements.map(a => <li key={a.id}><div><strong>{a.title}</strong><span>{a.detail}, {fmtShort(a.achieved_on)}</span></div><Badge tone={a.approved ? 'good' : 'warn'}>{a.approved ? 'Public' : 'Waiting'}</Badge>{approve && <button className="quiet" aria-label={`${a.approved ? 'Take down' : 'Approve'}: ${a.title}`} onClick={() => s.update('achievements', a, { approved: !a.approved }, 'Saved')}>{a.approved ? 'Take down' : 'Approve'}</button>}{edit && <button className="quiet danger" aria-label={`Delete ${a.title}`} onClick={() => s.remove('achievements', a, 'Deleted')}>Delete</button>}</li>)}</ul>{!data.achievements.length && <Empty>None yet.</Empty>}</Panel>
+        <Panel title="Questions and answers" action={edit && <FormButton label="Add question" fields={[{ name: 'q', label: 'Question', required: true }, { name: 'a', label: 'Answer', type: 'textarea', required: true }]} onSave={v => s.update('sites', site, { faqs: [...site.faqs, { q: v.q, a: v.a }] }, 'Question added')} />}>
+          <ul className="list">{site.faqs.map((f, i) => <li key={f.q + i}><div><strong>{f.q}</strong><span>{f.a}</span></div>{edit && <><FormButton label="Edit" aria={`Edit: ${f.q}`} className="quiet" fields={[{ name: 'q', label: 'Question', required: true }, { name: 'a', label: 'Answer', type: 'textarea', required: true }]} initial={f} onSave={v => s.update('sites', site, { faqs: site.faqs.map((x, j) => (j === i ? { q: v.q, a: v.a } : x)) }, 'Saved')} /><button className="quiet danger" aria-label={`Delete: ${f.q}`} onClick={() => s.update('sites', site, { faqs: site.faqs.filter((_, j) => j !== i) }, 'Question removed')}>Delete</button></>}</li>)}</ul></Panel>
+        {can('members.manage') && <Panel title="Interested students"><DataTable caption="Interested students" rows={[...data.interests].sort((a, b) => b.created_at.localeCompare(a.created_at))} empty="No one has filled in the form yet." columns={[{ label: 'First name', cell: i => i.first_name }, { label: 'Grade', cell: i => i.grade }, { label: 'Interested in', cell: i => i.interests.join(', ') || 'Not sure yet' }, { label: '', cell: i => <div className="row tight"><button className="quiet" aria-label={`${i.handled ? 'Welcomed, undo' : 'Mark welcomed'}: ${i.first_name}`} onClick={() => s.update('interests', i, { handled: !i.handled }, 'Saved')}>{i.handled ? 'Welcomed' : 'Mark welcomed'}</button><ConfirmButton label="Delete" aria={`Delete ${i.first_name}`} yes="Delete response" question="Delete this response?" onYes={() => s.remove('interests', i, 'Deleted')} /></div> }]} /><p className="muted">Delete responses once each person has joined or decided not to.</p></Panel>}
+      </div>
+      {!edit && !can('members.manage') && <p className="muted">{me.name}, your role can look but not edit.</p>}
+    </Page>
+  );
+}
